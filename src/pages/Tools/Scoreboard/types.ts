@@ -27,6 +27,17 @@ export type HistoryEvent = {
   message: string;
 } & HistoryEntry;
 
+export type TimestampedScoreEntry = {
+  entry: ScoreEntry;
+  timestamp: number;
+};
+
+export type ScoreBucket = {
+  key: string;
+  anchorDate: Date;
+  timestampedEntries: TimestampedScoreEntry[];
+};
+
 export function isAScoreChange(
   historyEntry: HistoryEntry
 ): historyEntry is ScoreChange {

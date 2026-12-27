@@ -274,7 +274,7 @@ function Scoreboard() {
         </HStack>
       </HStack>
 
-      <SimpleGrid spacing={4} minChildWidth="250px" w="full" mb={4}>
+      <SimpleGrid spacing={4} minChildWidth="300px" w="full" mb={4}>
         {sortedPlayers.map((player) => (
           <PlayerCard
             key={player.name}

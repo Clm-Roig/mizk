@@ -29,7 +29,7 @@ function PlayerCard({
     colors: { red },
   } = useTheme();
 
-  const iconSizes = { base: '48px', md: '72px' };
+  const iconSizes = { base: '48px', md: '54px', lg: '64px', xl: '72px' };
 
   return (
     <MCard
@@ -54,6 +54,13 @@ function PlayerCard({
       <CardBody>
         <HStack>
           <IconButton
+            icon={<Text fontSize="2xl">&nbsp;- 10&nbsp;</Text>}
+            aria-label="decrease score by 10"
+            onClick={() => onAddScore(player, -10)}
+            height={iconSizes}
+            width={iconSizes}
+          />
+          <IconButton
             icon={<FaMinus />}
             aria-label="decrease score"
             onClick={() => onAddScore(player, -1)}
@@ -67,6 +74,13 @@ function PlayerCard({
             icon={<FaPlus />}
             aria-label="increase score"
             onClick={() => onAddScore(player, 1)}
+            height={iconSizes}
+            width={iconSizes}
+          />
+          <IconButton
+            icon={<Text fontSize="2xl">&nbsp;+ 10&nbsp;</Text>}
+            aria-label="increase score by 10"
+            onClick={() => onAddScore(player, 10)}
             height={iconSizes}
             width={iconSizes}
           />
