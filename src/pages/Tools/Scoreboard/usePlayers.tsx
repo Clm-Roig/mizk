@@ -1,16 +1,21 @@
 import { useState } from 'react';
 import { Player } from './types';
+import getStringToColor from './getStringToColor';
 
 function usePlayers() {
   const [players, setPlayers] = useState<Player[]>([
-    { name: 'Alice', score: 0 },
-    { name: 'John', score: 0 },
+    { color: getStringToColor('Clément'), name: 'Clément', score: 0 },
+    { color: getStringToColor('Jean-Louis'), name: 'Jean-Louis', score: 0 },
   ]);
 
   const addPlayer = (newPlayerName: string) => {
     setPlayers((previousPlayers) => [
       ...previousPlayers,
-      { name: newPlayerName.trim(), score: 0 },
+      {
+        color: getStringToColor(newPlayerName.trim()),
+        name: newPlayerName.trim(),
+        score: 0,
+      },
     ]);
   };
 

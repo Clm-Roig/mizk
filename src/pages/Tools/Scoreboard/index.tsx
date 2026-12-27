@@ -1,35 +1,38 @@
-import { useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 import {
-  Box,
   Button,
-  CardBody,
-  CardHeader,
+  Flex,
+  FormLabel,
   HStack,
   Heading,
-  IconButton,
   SimpleGrid,
-  Text,
-  useTheme,
 } from '@chakra-ui/react';
+import { v4 as uuidv4 } from 'uuid';
 import {
-  FaMinus,
-  FaPlus,
-  FaTrash,
   FaSortAlphaDown,
   FaSortAlphaUp,
   FaSortNumericDown,
   FaSortNumericUp,
   FaUndo,
 } from 'react-icons/fa';
-import stringToColor from './stringToColor';
-import MCard from '../../../components/MCard';
-import { Player } from './types';
+import getStringToColor from './getStringToColor';
+import {
+  isAScoreChange,
+  isAScoreEntry,
+  isAScoreSet,
+  Player,
+  ScoreChange,
+  ScoreEntry,
+  ScoreSet,
+} from './types';
 import SortMenu, { SortType } from '../../../components/SortMenu';
 import History from './History';
 import NewPlayerForm from './NewPlayerForm';
-import useHistoryEntries from './useHistoryEntries';
+import useHistoryEntries from './History/useHistoryEntries';
 import usePlayers from './usePlayers';
 import NumberEditor from '../../../components/NumberEditor';
+import useDebounce from '../../../hooks/useDebounce';
+import PlayerCard from './PlayerCard';
 
 const ALPHABETICAL_DOWN_SORT = 'ALPHABETICAL_DOWN_SORT';
 const ALPHABETICAL_UP_SORT = 'ALPHABETICAL_UP_SORT';
@@ -60,9 +63,10 @@ const sortTypes: SortType[] = [
 ];
 
 function Scoreboard() {
-  const {
-    colors: { red },
-  } = useTheme();
+  const [pendingHistoryEntries, setPendingHistoryEntries] = useState<
+    Array<ScoreEntry>
+  >([]);
+  const debouncedHistoryEntries = useDebounce(pendingHistoryEntries, 1000);
   const {
     addPlayer,
     addScoreToPlayer,
@@ -72,15 +76,14 @@ function Scoreboard() {
   } = usePlayers();
   const {
     addHistoryEvent,
-    addScoreChange,
-    addScoreSet,
+    addScoreEntry,
     deleteHistoryEntries,
     historyEntries,
   } = useHistoryEntries();
-  const [selectedSortType, setSelectedSortType] = useState<SortType>(
-    sortTypes[0]
+  const [selectedSortType, setSelectedSortType] = useState<SortType | null>(
+    null
   );
-  const [scoreToSet, setScoreToSet] = useState<number | undefined>(10);
+  const [scoreToSet, setScoreToSet] = useState<number | string | undefined>(10);
 
   const isNewPlayerNameValid = (newPlayerName: string) => {
     return players.every(
@@ -94,8 +97,19 @@ function Scoreboard() {
   };
 
   const handleAddScore = (toUpdatePlayer: Player, addedScore: number) => {
+    // Wait for debouncing before adding to the history
+    setPendingHistoryEntries((prev) => [
+      ...prev,
+      {
+        addedScore,
+        date: new Date(),
+        id: uuidv4(),
+        player: { ...toUpdatePlayer },
+        previousScore: toUpdatePlayer.score,
+      },
+    ]);
+    // Immediately add score to player
     addScoreToPlayer(toUpdatePlayer, addedScore);
-    addScoreChange(addedScore, toUpdatePlayer);
   };
 
   const handleRemove = (player: Player) => {
@@ -104,28 +118,127 @@ function Scoreboard() {
   };
 
   const handleChangeSortType = (newSortType: SortType) => {
-    if (newSortType.id !== selectedSortType.id) {
+    if (newSortType.id === selectedSortType?.id) {
+      setSelectedSortType(null);
+    } else {
       setSelectedSortType(newSortType);
     }
   };
 
   const handleResetScores = () => {
     if (players.some((p) => p.score !== 0)) {
+      const date = new Date();
+      setPendingHistoryEntries((prev) => [
+        ...prev,
+        ...players.map((player) => ({
+          date,
+          id: uuidv4(),
+          newScore: 0,
+          player,
+          previousScore: player.score,
+        })),
+      ]);
       setScoreForAllPlayers(0);
       addHistoryEvent('Scores reset!');
     }
   };
 
-  const handleSetForAllPlayersClick = () => {
-    if (scoreToSet) {
-      setScoreForAllPlayers(scoreToSet);
+  const handleSetForAllPlayersClick = (e: FormEvent) => {
+    e.preventDefault();
+    const n = Number(scoreToSet);
+    const scoreNumber = Number.isNaN(n) ? null : Number(scoreToSet);
+    if (scoreToSet !== '' && scoreNumber !== null) {
+      const date = new Date();
       players.forEach((p) => {
-        addScoreSet(scoreToSet, p);
+        setPendingHistoryEntries((prev) => [
+          ...prev,
+          {
+            date,
+            id: uuidv4(),
+            newScore: scoreNumber,
+            player: p,
+            previousScore: p.score,
+          },
+        ]);
       });
+      setScoreForAllPlayers(scoreNumber);
     }
   };
 
+  // Apply debounced score changes to the history
+  useEffect(() => {
+    if (debouncedHistoryEntries?.length > 0) {
+      const aggScoreEntries = [...debouncedHistoryEntries] // to avoid mutation by sort()
+        .sort((sc1, sc2) => sc1.date.getTime() - sc2.date.getTime())
+        .reduce((result: Array<ScoreChange | ScoreSet>, currHistoryEntry) => {
+          const isScoreSet = isAScoreSet(currHistoryEntry);
+          const isScoreChange = isAScoreChange(currHistoryEntry);
+          if (!isAScoreEntry(currHistoryEntry)) return result;
+
+          const historyEntryPlayerIdx = result.findIndex(
+            (he) =>
+              he.player.name === currHistoryEntry.player.name &&
+              ((isScoreSet && isAScoreSet(he)) ||
+                (isScoreChange && isAScoreChange(he)))
+          );
+
+          // No score changes / sets for this player: create a new scoreChange / scoreSet
+          if (historyEntryPlayerIdx === -1) {
+            return [...result, currHistoryEntry];
+          }
+
+          // A score set exists for this player: aggregate them.
+          if (isScoreSet) {
+            const playerScoreSet = result[historyEntryPlayerIdx] as ScoreSet;
+            return [
+              ...result.filter((_, idx) => idx !== historyEntryPlayerIdx),
+              {
+                ...playerScoreSet,
+                id: uuidv4(),
+                newScore: currHistoryEntry.newScore,
+                previousScore: playerScoreSet.previousScore,
+              },
+            ];
+          }
+
+          // A score change exists for this player: aggregate them.
+          if (isScoreChange) {
+            const playerScoreChange = result[
+              historyEntryPlayerIdx
+            ] as ScoreChange;
+            return [
+              ...result.filter((_, idx) => idx !== historyEntryPlayerIdx),
+              {
+                ...playerScoreChange,
+                id: uuidv4(),
+                addedScore:
+                  playerScoreChange.addedScore + currHistoryEntry.addedScore,
+                previousScore: playerScoreChange.previousScore,
+              },
+            ];
+          }
+          return result;
+        }, []);
+
+      const date = new Date(); // set same date for all changes
+      aggScoreEntries
+        .map((sc) => ({ ...sc, date }))
+        .filter(
+          (sc) => isAScoreSet(sc) || (isAScoreChange(sc) && sc.addedScore !== 0)
+        ) // remove empty addedScore (happens when user press +1 then -1)
+        .forEach((sc) => addScoreEntry(sc));
+
+      // Remove treated entries
+      setPendingHistoryEntries((entries) =>
+        entries.filter((entry) =>
+          debouncedHistoryEntries.every((dEntry) => dEntry.id !== entry.id)
+        )
+      );
+    }
+  }, [addScoreEntry, debouncedHistoryEntries]);
+
   const sortedPlayers = useMemo(() => {
+    if (!selectedSortType) return players;
     switch (selectedSortType.id) {
       case ALPHABETICAL_DOWN_SORT:
         return [...players].sort((p1, p2) => p1.name.localeCompare(p2.name));
@@ -140,10 +253,10 @@ function Scoreboard() {
           p2.score - p1.score > 0 ? 1 : -1
         );
       default: {
-        throw new Error(`Unhandled sort type: ${selectedSortType.name}`);
+        return players;
       }
     }
-  }, [players, selectedSortType.id, selectedSortType.name]);
+  }, [players, selectedSortType]);
 
   return (
     <>
@@ -161,77 +274,56 @@ function Scoreboard() {
         </HStack>
       </HStack>
 
-      <SimpleGrid spacing={4} minChildWidth="250px" w="full" mb={4}>
+      <SimpleGrid spacing={4} minChildWidth="300px" w="full" mb={4}>
         {sortedPlayers.map((player) => (
-          <MCard
+          <PlayerCard
             key={player.name}
-            backgroundColor={stringToColor(player.name)}
+            onAddScore={handleAddScore}
+            onRemovePlayer={handleRemove}
+            player={player}
+            backgroundColor={getStringToColor(player.name)}
             align="center"
-          >
-            <CardHeader>
-              <Heading>{player.name}</Heading>
-              <IconButton
-                variant="ghost"
-                aria-label="delete"
-                color={red[500]}
-                icon={<FaTrash />}
-                position="absolute"
-                top={0}
-                right={0}
-                onClick={() => handleRemove(player)}
-              />
-            </CardHeader>
-            <CardBody>
-              <HStack>
-                <IconButton
-                  icon={<FaMinus />}
-                  aria-label="decrease score"
-                  onClick={() => handleAddScore(player, -1)}
-                  size="lg"
-                />
-                <Text fontSize="4xl" px={6}>
-                  {player.score}
-                </Text>
-                <IconButton
-                  icon={<FaPlus />}
-                  aria-label="increase score"
-                  onClick={() => handleAddScore(player, 1)}
-                  size="lg"
-                />
-              </HStack>
-            </CardBody>
-          </MCard>
+          />
         ))}
       </SimpleGrid>
 
-      <NewPlayerForm
-        onAddPlayer={handleAddPlayer}
-        isNewPlayerNameValid={isNewPlayerNameValid}
-      />
-
-      <Box mt={4}>
-        <HStack width="fit-content">
-          <NumberEditor
-            hideCopyButton
-            label="Set score for all players:"
-            onChange={(valueAsString, valueAsNumber) => {
-              if (Number.isNaN(valueAsNumber)) {
-                setScoreToSet(undefined);
-              } else {
-                setScoreToSet(valueAsNumber);
-              }
-            }}
-            value={scoreToSet || ''}
-            w={24}
+      <Flex gap={4} flexDir={{ base: 'column', md: 'row' }}>
+        <Flex flex={1}>
+          <NewPlayerForm
+            onAddPlayer={handleAddPlayer}
+            isNewPlayerNameValid={isNewPlayerNameValid}
           />
-          <Button
-            isDisabled={scoreToSet === undefined}
-            onClick={handleSetForAllPlayersClick}
-          >
-            Set
-          </Button>
-        </HStack>
-      </Box>
+        </Flex>
+        <Flex flex={1} flexDir="column">
+          <form onSubmit={handleSetForAllPlayersClick}>
+            <FormLabel>Set score for all players</FormLabel>
+            <HStack width="fit-content">
+              <NumberEditor
+                hideCopyButton
+                inputMode="numeric"
+                onChange={(valueAsString) => {
+                  const integerOnly = valueAsString
+                    .replace(/[^0-9-]/g, '') // numbers only
+                    .replace(/(?!^)-/g, ''); // negative sign at the beginning allowed
+                  setScoreToSet(integerOnly);
+                }}
+                value={scoreToSet === 0 ? 0 : scoreToSet ?? ''}
+                w={24}
+              />
+              <Button
+                isDisabled={
+                  scoreToSet === undefined ||
+                  scoreToSet === null ||
+                  scoreToSet === ''
+                }
+                type="submit"
+              >
+                Set
+              </Button>
+            </HStack>
+          </form>
+        </Flex>
+      </Flex>
 
       <History
         deleteHistory={deleteHistoryEntries}
