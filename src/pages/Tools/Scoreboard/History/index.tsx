@@ -43,7 +43,7 @@ function History({ deleteHistory, historyEntries }: Props) {
       </HStack>
 
       {historyEntries?.length > 0 && (
-        <Accordion allowToggle defaultIndex={[0]}>
+        <Accordion allowToggle>
           <AccordionItem>
             {({ isExpanded }) => (
               <>

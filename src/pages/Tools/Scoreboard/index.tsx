@@ -6,6 +6,7 @@ import {
   HStack,
   Heading,
   SimpleGrid,
+  VStack,
 } from '@chakra-ui/react';
 import { v4 as uuidv4 } from 'uuid';
 import {
@@ -33,6 +34,7 @@ import usePlayers from './usePlayers';
 import NumberEditor from '../../../components/NumberEditor';
 import useDebounce from '../../../hooks/useDebounce';
 import PlayerCard from './PlayerCard';
+import Notes from './Notes';
 
 const ALPHABETICAL_DOWN_SORT = 'ALPHABETICAL_DOWN_SORT';
 const ALPHABETICAL_UP_SORT = 'ALPHABETICAL_UP_SORT';
@@ -324,6 +326,10 @@ function Scoreboard() {
           </form>
         </Flex>
       </Flex>
+
+      <VStack align="left" spacing={2} w="full">
+        <Notes />
+      </VStack>
 
       <History
         deleteHistory={deleteHistoryEntries}
